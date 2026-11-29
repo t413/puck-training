@@ -184,7 +184,7 @@ class PuckEnv(ManagedEnvironment):
             logging_enabled=True,
             cfg={
                 "command_linear_velocity": {
-                    "weight": 2.0,
+                    "weight": 3.0,
                     "fn": gf_mdp.rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
                         entity_manager=self.robot_manager,
@@ -206,26 +206,6 @@ class PuckEnv(ManagedEnvironment):
                         sensitivity=0.005,
                     ),
                 },
-                # Don't bounce up and down. Kept light, so it doesn't slow the
-                # robot down when moving to a new commanded height.
-                "lin_vel_z": {
-                    "weight": -0.5,
-                    "fn": gf_mdp.rewards.lin_vel_z_l2(entity_manager=self.robot_manager),
-                },
-                # Don't roll or wobble back and forth too much
-                # Encourage minimal angular velocity in the XY plane (roll and pitch)
-                "ang_vel_xy": {
-                    "weight": -0.05,
-                    "fn": gf_mdp.rewards.ang_vel_xy_l2(entity_manager=self.robot_manager),
-                },
-                # Hold still, instead of creeping, when commanded to stop
-                "stopped_wheel_velocity": {
-                    "weight": -0.1,
-                    "fn": gf_mdp.rewards.dof_velocity_l2(
-                        actuator_manager=self.wheel_actuators,
-                    ),
-                    "when": self.velocity_command.when_stopped(),
-                },
                 "tracking_attitude": {
                     "weight": 1.0,
                     "fn": gf_mdp.rewards.command_tracking_attitude(
@@ -237,7 +217,7 @@ class PuckEnv(ManagedEnvironment):
                 "leg_symmetry":         { "weight": -0.1, "fn": hip_knee_symmetry },
                 # Reduce large rates of change -- encourage smoother movements/actions
                 "leg_action_rate": {
-                    "weight": -0.05,
+                    "weight": -0.01,
                     "fn": gf_mdp.rewards.action_rate_l2(action_manager=self.leg_actions),
                 },
                 # Reduce joint jitters and encourage smooth actions
