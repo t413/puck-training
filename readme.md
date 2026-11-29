@@ -21,7 +21,8 @@ This repository is a _self-contained_ robot-model + training harness. It's goal 
   * Videos of training are saved to runs/{date}/videos/ every few iterations (configurable)
   * View charts of the training progress (live or after) with `uv run tensorboard --logdir runs/[yyyy-mm-dd]`
   * Running through uv auto-installs dependencies to `./.venv`
-- `uv run python -m puck.runsim runs/[yyyy-mm-dd]/model_799.pt` to simulate the result, controllable with a gamepad 🎮! (I've been using a PS4 controller)
+- `uv run python -m puck.play` to simulate the result, controllable with a gamepad 🎮! (I've been using a PS4 controller)
+  * This uses the latest trained model output by default, can also provide a specific model's path. See `--help` for more options.
 
 ## Deploying
 
