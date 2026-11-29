@@ -20,20 +20,6 @@ STANDING_JOINT_POSITIONS = {
     "flexor_l": 0.0,
 }
 
-class RestProbabilityCmd(gf_mgrs.CommandManager):
-    def __init__(self, env, rest_probability: float = 0.0, rest: float = 0.0, **kw):
-        super().__init__(env, **kw)
-        self.rest_probability = rest_probability
-        self.rest = rest
-    @typing.override
-    def resample_command(self, env_ids):
-        if self._gamepad_cfg: return
-        super().resample_command(env_ids)
-        env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=gs.device)
-        rest = torch.rand(len(env_ids), device=gs.device) < self.rest_probability
-        self._command[env_ids[rest]] = self.rest
-
-
 class PuckEnv(ManagedEnvironment):
     def __init__(
         self,
@@ -160,37 +146,15 @@ class PuckEnv(ManagedEnvironment):
             range=HEIGHT_RANGE,
             resample_time_sec=4.0,
         )
-        self.pitch_command = RestProbabilityCmd(self, rest_probability=0.2, range=PITCH_RANGE, resample_time_sec=3.5)
-        self.roll_command  = RestProbabilityCmd(self, rest_probability=0.2, range=ROLL_RANGE,  resample_time_sec=3.5)
+        self.attitude_command = gf_mgrs.AttitudeCommandManager(
+            self,
+            range={ "pitch": PITCH_RANGE, "roll": ROLL_RANGE },
+            level_probability=0.2,  # 20% chance of a level command
+        )
 
         def square_linear_error(error: torch.Tensor, scale: float) -> torch.Tensor:
             '''exponential reward with additial linear penalty to provide gradient pressure for large errors'''
             return torch.exp(-(error / scale).square()) - 0.1 * (error.abs() / scale)
-
-        def mid_height_scale() -> torch.Tensor:
-            height = self.height_command.command[:, 0]
-            lo, hi = HEIGHT_RANGE
-            h_n = INITIAL_BODY_POSITION[2]
-            lo_scale = (height - lo) / (h_n - lo)
-            hi_scale = (hi - height) / (hi - h_n)
-            return torch.minimum(lo_scale, hi_scale).clamp(0.0, 1.0)
-
-        def get_pitch_target(env = None): return self.pitch_command.command.reshape(-1) * mid_height_scale() #scale on height only
-        def get_roll_target(env = None):
-            '''scale down the roll command based on forward velocity, yaw velocity, and height'''
-            forward_velocity = self.velocity_command.get_command("lin_vel_x").reshape(-1)
-            yaw_velocity = self.velocity_command.get_command("ang_vel_z").reshape(-1)
-            roll_scale = (1.0 - (forward_velocity + yaw_velocity) / 2.0).clamp(0.0, 1.0)
-            return self.roll_command.command.reshape(-1) * mid_height_scale() * roll_scale
-
-        def pitch_tracking(env) -> torch.Tensor:
-            actual = gs_util_geom.quat_to_xyz(self.robot_manager.base_quat, rpy=True)[:, 1] #y rotation
-            target = get_pitch_target()
-            return square_linear_error(actual - target, 0.2)
-        def roll_tracking(env) -> torch.Tensor:
-            actual = gs_util_geom.quat_to_xyz(self.robot_manager.base_quat, rpy=True)[:, 0] #x rotation
-            target = get_roll_target()
-            return square_linear_error(actual - target, 0.2)
 
         def hip_flexor_alignment(env) -> torch.Tensor:
             joint_positions = self.leg_actuators.get_dofs_position()
@@ -212,7 +176,7 @@ class PuckEnv(ManagedEnvironment):
                 dim=1,
             )
             symmetry_reward = torch.exp(-errors.square().mean(dim=1))
-            near_zero_roll = self.roll_command.command.reshape(-1).abs() < math.radians(5)
+            near_zero_roll = self.attitude_command.command[:, 0].abs() < math.radians(5)
             return symmetry_reward * near_zero_roll.to(symmetry_reward.dtype)
 
         self.reward_mgr = gf_mgrs.RewardManager(
@@ -242,10 +206,6 @@ class PuckEnv(ManagedEnvironment):
                         sensitivity=0.005,
                     ),
                 },
-                "command_pitch": { "weight": 1.0, "fn": pitch_tracking },
-                "command_roll":  { "weight": 1.0, "fn": roll_tracking },
-                "hip_flexor_alignment": { "weight": -0.1, "fn": hip_flexor_alignment },
-                "leg_symmetry":         { "weight": -0.1, "fn": hip_knee_symmetry },
                 # Don't bounce up and down. Kept light, so it doesn't slow the
                 # robot down when moving to a new commanded height.
                 "lin_vel_z": {
@@ -266,6 +226,15 @@ class PuckEnv(ManagedEnvironment):
                     ),
                     "when": self.velocity_command.when_stopped(),
                 },
+                "tracking_attitude": {
+                    "weight": 1.0,
+                    "fn": gf_mdp.rewards.command_tracking_attitude(
+                        attitude_command=self.attitude_command,
+                        entity_manager=self.robot_manager,
+                    ),
+                },
+                "hip_flexor_alignment": { "weight": -0.1, "fn": hip_flexor_alignment },
+                "leg_symmetry":         { "weight": -0.1, "fn": hip_knee_symmetry },
                 # Reduce large rates of change -- encourage smoother movements/actions
                 "leg_action_rate": {
                     "weight": -0.05,
@@ -323,7 +292,7 @@ class PuckEnv(ManagedEnvironment):
                     "scale": 0.25,
                     "clip": (-100.0, 100.0),
                 },
-                "attitude_cmd": {"fn": lambda env: torch.stack([get_pitch_target(), get_roll_target()], dim=-1)},
+                "attitude_cmd": {"fn": self.attitude_command.observation},
                 "projected_gravity": {
                     "fn": lambda env: self.robot_manager.get_projected_gravity(),
                 },

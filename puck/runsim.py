@@ -50,6 +50,7 @@ def main():
             lin_vel_y_axis=5, #throwaway
             ang_vel_z_axis=0, #l roll
         )
+        base_env.attitude_command.use_gamepad(controller, pitch_axis=3, roll_axis=2)
         # map axes 4 / 5, the rocker buttons, to ramp the height command up and down
         lo, hi = HEIGHT_RANGE
         height = torch.zeros_like(base_env.height_command.command)
@@ -61,9 +62,6 @@ def main():
                 height.add_(delta * 0.01)
             return height.clamp_(lo, hi)
         base_env.height_command.use_external_controller(get_height)
-
-        base_env.pitch_command.use_gamepad(controller, range_axis=3, invert_axis=True)
-        base_env.roll_command.use_gamepad(controller, range_axis=2)
 
         # Load trained policy
         print(f"Loading {args.checkpoint}...")
@@ -78,7 +76,7 @@ def main():
 
         obs, _ = env.reset()
 
-        for cmd in [base_env.velocity_command, base_env.height_command, base_env.roll_command, base_env.pitch_command]:
+        for cmd in [base_env.velocity_command, base_env.height_command, base_env.attitude_command]:
             cmd.resample_time_sec = None
         base_env.termination_manager.enabled = args.terminations
 
