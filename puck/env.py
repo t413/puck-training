@@ -2,6 +2,7 @@ import math, torch, typing
 import genesis as gs
 from genesis_forge import ManagedEnvironment, terrain
 import genesis_forge.managers as gf_mgrs
+import genesis_forge.managers.actuator as gf_mgrs_a
 import genesis_forge.mdp as gf_mdp
 from genesis.utils import geom as gs_util_geom
 
@@ -69,7 +70,7 @@ class PuckEnv(ManagedEnvironment):
         )
         if self.scene.viewer is not None:
             self.scene.viewer.follow_entity(self.robot)
-        self.camera = self.scene.add_camera(
+        self.camera = self.scene.add_camera( # type: ignore
             pos=(-1.5, -1.0, 0.8),
             lookat=(0.0, 0.0, 0.2),
             res=(640, 480),
@@ -93,12 +94,20 @@ class PuckEnv(ManagedEnvironment):
                 },
             },
         )
+        noise_level = 0.02
+
         self.leg_actuators = gf_mgrs.ActuatorManager(
             self,
             joint_names=["flexor_.*", "hip_.*", "knee_.*"],
-            default_pos=STANDING_JOINT_POSITIONS,
-            kp=20.0,
-            kv=0.5,
+            default_pos={
+                joint_name: gf_mgrs_a.NoisyValue(value, noise_level)
+                for joint_name, value in STANDING_JOINT_POSITIONS.items()
+            },
+            kp=gf_mgrs_a.NoisyValue(20, 1.0),  # +/- 1.0
+            kv=gf_mgrs_a.NoisyValue(0.5, 0.05),  # +/- 0.05
+            damping=gf_mgrs_a.NoisyValue(0.5, 0.05),  # +/- 0.05
+            frictionloss=gf_mgrs_a.NoisyValue(0.1, 0.01),  # +/- 0.01
+            armature=gf_mgrs_a.NoisyValue(0.01, 0.001),  # +/- 0.001
             max_force={
                 "flexor_.*": 6.0,
                 "hip_.*": 6.0,
@@ -114,6 +123,7 @@ class PuckEnv(ManagedEnvironment):
             },
             use_default_offset=True,
             actuator_manager=self.leg_actuators,
+            delay_step=(0, 2),
         )
 
         self.wheel_actuators = gf_mgrs.ActuatorManager(
@@ -264,6 +274,7 @@ class PuckEnv(ManagedEnvironment):
         self.observation_manager = gf_mgrs.ObservationManager(
             self,
             name="policy",
+            history_len=3,
             cfg={
                 "velocity_cmd": {"fn": self.velocity_command.observation},
                 "height_cmd": {"fn": self.height_command.observation},
@@ -271,23 +282,28 @@ class PuckEnv(ManagedEnvironment):
                     "fn": lambda env: self.robot_manager.get_angular_velocity(),
                     "scale": 0.25,
                     "clip": (-100.0, 100.0),
+                    "noise": 0.02,
                 },
                 "attitude_cmd": {"fn": self.attitude_command.observation},
                 "projected_gravity": {
                     "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "noise": 0.02,
                 },
                 "leg_dof_position": {
                     "fn": lambda env: self.leg_actions.get_dofs_position(),
+                    "noise": 0.02,
                 },
                 "leg_dof_velocity": {
                     "fn": lambda env: self.leg_actions.get_dofs_velocity(),
                     "scale": 0.05,
                     "clip": (-100.0, 100.0),
+                    "noise": 0.02,
                 },
                 "wheel_dof_velocity": {
                     "fn": lambda env: self.wheel_actions.get_dofs_velocity(),
                     "scale": 0.05,
                     "clip": (-100.0, 100.0),
+                    "noise": 0.02,
                 },
                 "actions": {
                     "fn": gf_mdp.observations.current_actions(),
