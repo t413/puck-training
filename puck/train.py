@@ -65,7 +65,7 @@ def main() -> None:
         base = PROJECT_ROOT / "runs" / datetime.datetime.now().strftime("%Y%m%d")
         args.log_dir = base
         for n in range(1, 1000):
-            if not (args.log_dir.exists() and any(args.log_dir.iterdir())):
+            if not any(args.log_dir.glob("model_*.pt")):
                 break
             args.log_dir = base.with_name(f"{base.name}-{n}")
     assert isinstance(args.log_dir, pathlib.Path)

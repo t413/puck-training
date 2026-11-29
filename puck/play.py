@@ -1,14 +1,25 @@
 import argparse, pathlib, time
 
+def find_latest_model():
+    runs_dir = pathlib.Path(__file__).parent.parent / "runs"
+    if not runs_dir.is_dir(): return None
+    folders = [d for d in runs_dir.iterdir() if d.is_dir()] #only folders
+    latest_run = max(folders, key=lambda d: d.stat().st_birthtime)
+    latest_model = max(latest_run.glob("model_*.pt"), key=lambda f: f.stat().st_mtime)
+    print(f"Using latest model: {latest_model} from {latest_run}")
+    return latest_model
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checkpoint", type=pathlib.Path)
+    parser.add_argument("checkpoint", type=pathlib.Path, nargs="?")
     parser.add_argument("--device", choices=("gpu", "cpu"), default="gpu")
     parser.add_argument("--randomstart", action="store_true", help="Random start position")
     parser.add_argument("--terminations", action="store_true", help="Keep termination policies")
     args = parser.parse_args()
 
-    if not args.checkpoint.is_file():
+    print(f"Using checkpoint: {args.checkpoint}")
+    args.checkpoint = args.checkpoint or find_latest_model()
+    if not args.checkpoint or not args.checkpoint.is_file():
         parser.error(f"Checkpoint does not exist: {args.checkpoint}")
 
     print("importing torch...", end=" ", flush=True)
