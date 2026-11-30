@@ -103,7 +103,7 @@ class PuckEnv(ManagedEnvironment):
                 joint_name: gf_mgrs_a.NoisyValue(value, noise_level)
                 for joint_name, value in STANDING_JOINT_POSITIONS.items()
             },
-            kp=gf_mgrs_a.NoisyValue(20, 1.0),  # +/- 1.0
+            kp=gf_mgrs_a.NoisyValue(10, 1.0),  # +/- 1.0
             kv=gf_mgrs_a.NoisyValue(0.5, 0.05),  # +/- 0.05
             damping=gf_mgrs_a.NoisyValue(0.5, 0.05),  # +/- 0.05
             frictionloss=gf_mgrs_a.NoisyValue(0.1, 0.01),  # +/- 0.01
@@ -131,11 +131,14 @@ class PuckEnv(ManagedEnvironment):
             joint_names=["wheel_.*"],
             default_pos=0.0,
             max_force=12.0, #cybergear max torque
+            frictionloss=gf_mgrs_a.NoisyValue(0.1, 0.01),  # +/- 0.01
+            armature=gf_mgrs_a.NoisyValue(0.01, 0.001),  # +/- 0.001
         )
         self.wheel_actions = gf_mgrs.TorqueActionManager(
             self,
             scale=2.0,  # clipped to max_force
             actuator_manager=self.wheel_actuators,
+            delay_step=(0, 2),
         )
 
         self.velocity_command = gf_mgrs.VelocityCommandManager(
