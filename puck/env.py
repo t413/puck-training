@@ -49,6 +49,8 @@ class PuckEnv(ManagedEnvironment):
                 enable_collision=True,
                 enable_joint_limit=True,
                 max_collision_pairs=30,
+                batch_links_info=True, #required for mass randomization
+                batch_dofs_info=True,
             ),
         )
         bdr = 0.1 if num_envs == 1 else 1.0 #sharp sim changes are good torture tests for sim driving
@@ -82,6 +84,9 @@ class PuckEnv(ManagedEnvironment):
 
     def config(self):
         self.terrain_manager = gf_mgrs.TerrainManager(self, layout=self.terrain_layout)
+        # read BODY_MASS from self.robot
+        BODY_MASS = float(self.robot.get_link("body").get_mass().mean().item())
+        print(f"Body mass: {BODY_MASS}")
         self.robot_manager = gf_mgrs.EntityManager(
             self,
             entity=self.robot,
@@ -90,6 +95,20 @@ class PuckEnv(ManagedEnvironment):
                     "fn": gf_mdp.reset.randomize_terrain_position(
                         terrain_manager=self.terrain_manager,
                         height_offset=INITIAL_BODY_POSITION[2],
+                    ),
+                },
+                "body_mass": {
+                    "fn": gf_mdp.reset.randomize_link_mass_shift(
+                        link_name="body",
+                        mass_range=(-BODY_MASS * 0.1, BODY_MASS * 0.3),
+                        min_step_count_between_reset=10,
+                    ),
+                },
+                "leg_mass": {
+                    "fn": gf_mdp.reset.randomize_link_mass_shift(
+                        link_name=["flexor_.*", "hamstring_.*", "shin_.*", "wheel_.*"],
+                        mass_range=(-0.01, 0.08),
+                        min_step_count_between_reset=10,
                     ),
                 },
             },
@@ -103,15 +122,15 @@ class PuckEnv(ManagedEnvironment):
                 joint_name: gf_mgrs_a.NoisyValue(value, noise_level)
                 for joint_name, value in STANDING_JOINT_POSITIONS.items()
             },
-            kp=gf_mgrs_a.NoisyValue(10, 1.0),  # +/- 1.0
-            kv=gf_mgrs_a.NoisyValue(0.5, 0.05),  # +/- 0.05
+            kp=gf_mgrs_a.NoisyValue(10, 2.0),  # +/- 1.0
+            kv=gf_mgrs_a.NoisyValue(0.5, 0.1),  # +/- 0.05
             damping=gf_mgrs_a.NoisyValue(0.5, 0.05),  # +/- 0.05
             frictionloss=gf_mgrs_a.NoisyValue(0.1, 0.01),  # +/- 0.01
             armature=gf_mgrs_a.NoisyValue(0.01, 0.001),  # +/- 0.001
             max_force={
-                "flexor_.*": 6.0,
-                "hip_.*": 6.0,
-                "knee_.*": 12.0,
+                "flexor_.*": gf_mgrs_a.NoisyValue(6.0, 0.6),
+                "hip_.*": gf_mgrs_a.NoisyValue(6.0, 0.6),
+                "knee_.*": gf_mgrs_a.NoisyValue(12.0, 1.2),
             },
         )
         self.leg_actions = gf_mgrs.PositionActionManager(
@@ -130,7 +149,7 @@ class PuckEnv(ManagedEnvironment):
             self,
             joint_names=["wheel_.*"],
             default_pos=0.0,
-            max_force=12.0, #cybergear max torque
+            max_force=gf_mgrs_a.NoisyValue(12.0, 2.0), #cybergear max torque
             frictionloss=gf_mgrs_a.NoisyValue(0.1, 0.01),  # +/- 0.01
             armature=gf_mgrs_a.NoisyValue(0.01, 0.001),  # +/- 0.001
         )
