@@ -230,6 +230,10 @@ class PuckEnv(ManagedEnvironment):
                     "weight": -0.01,
                     "fn": gf_mdp.rewards.action_rate_l2(action_manager=self.leg_actions),
                 },
+                "wheel_action_rate": {
+                    "weight": -0.01,
+                    "fn": gf_mdp.rewards.action_rate_l2(action_manager=self.wheel_actions),
+                },
                 # Reduce joint jitters and encourage smooth actions
                 "leg_joint_jitter": {
                     "weight": -0.05,
@@ -281,6 +285,10 @@ class PuckEnv(ManagedEnvironment):
                 "attitude_cmd": {"fn": self.attitude_command.observation},
                 "projected_gravity": {
                     "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "noise": 0.02,
+                },
+                "yaw_rate": {
+                    "fn": lambda env: self.robot_manager.get_angular_velocity()[:, 2:3],
                     "noise": 0.02,
                 },
                 "leg_dof_position": {
