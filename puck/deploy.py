@@ -1,6 +1,7 @@
 """Export a trained PuckEnv actor (rsl_rl checkpoint) to policy.h / policy.cpp for the ESP32."""
 import argparse, pathlib, time
 import numpy as np
+from .play import find_latest_model
 
 QUANT = {"float": ("float", 32), "int16": ("int16_t", 16), "int8": ("int8_t", 8)}
 FEEDBACK = {"actions"}  # obs entries the firmware fills from its own previous output
@@ -134,7 +135,7 @@ bool policy_selftest(float* max_err) {
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("checkpoint", type=pathlib.Path)
+    ap.add_argument("checkpoint", type=pathlib.Path, nargs="?")
     ap.add_argument("--dtype", choices=QUANT, default="int8", help="weight storage type")
     ap.add_argument("--out", type=pathlib.Path, help="output dir (default: <checkpoint dir>/deploy)")
     ap.add_argument("--tests", type=int, default=4, help="self-test vectors to embed")
@@ -142,8 +143,11 @@ def main() -> None:
     ap.add_argument("--drive-order", default="flexor_l,flexor_r,hip_l,hip_r,knee_l,knee_r,wheel_l,wheel_r",
                     help="firmware drive order (JointTargets.values); emits <ACT>_DRIVE index tables")
     args = ap.parse_args()
-    if not args.checkpoint.is_file():
+
+    args.checkpoint = args.checkpoint or find_latest_model()
+    if not args.checkpoint or not args.checkpoint.is_file():
         ap.error(f"Checkpoint does not exist: {args.checkpoint}")
+    print(f"Using checkpoint: {args.checkpoint}")
     out = args.out or args.checkpoint.parent / "deploy"
     ctype, bits = QUANT[args.dtype]
     print(f"checkpoint={args.checkpoint} dtype={args.dtype} ({bits}-bit weights) out={out} tests={args.tests} seed={args.seed}")

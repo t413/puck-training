@@ -6,7 +6,7 @@ def find_latest_model():
     folders = [d for d in runs_dir.iterdir() if d.is_dir()] #only folders
     latest_run = max(folders, key=lambda d: d.stat().st_birthtime)
     latest_model = max(latest_run.glob("model_*.pt"), key=lambda f: f.stat().st_mtime)
-    print(f"Using latest model: {latest_model} from {latest_run}")
+    print(f"Found latest model: {latest_run.name}/{latest_model.name}")
     return latest_model
 
 def main():
@@ -17,10 +17,10 @@ def main():
     parser.add_argument("--terminations", action="store_true", help="Keep termination policies")
     args = parser.parse_args()
 
-    print(f"Using checkpoint: {args.checkpoint}")
     args.checkpoint = args.checkpoint or find_latest_model()
     if not args.checkpoint or not args.checkpoint.is_file():
         parser.error(f"Checkpoint does not exist: {args.checkpoint}")
+    print(f"Using checkpoint: {args.checkpoint}")
 
     print("importing torch...", end=" ", flush=True)
     start = time.perf_counter()
