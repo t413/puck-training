@@ -278,12 +278,6 @@ class PuckEnv(ManagedEnvironment):
             cfg={
                 "velocity_cmd": {"fn": self.velocity_command.observation},
                 "height_cmd": {"fn": self.height_command.observation},
-                "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
-                    "scale": 0.25,
-                    "clip": (-100.0, 100.0),
-                    "noise": 0.02,
-                },
                 "attitude_cmd": {"fn": self.attitude_command.observation},
                 "projected_gravity": {
                     "fn": lambda env: self.robot_manager.get_projected_gravity(),
