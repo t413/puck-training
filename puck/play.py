@@ -1,5 +1,8 @@
 import argparse, pathlib, time
 
+RESET_HERE_BTN = "x"    # ps4-square reset in place
+RESET_CENTER_BTN = "y"  # ps4-triangle reset to map center
+
 def find_latest_model():
     runs_dir = pathlib.Path(__file__).parent.parent / "runs"
     if not runs_dir.is_dir(): return None
@@ -32,13 +35,13 @@ def main():
     print(f"{time.perf_counter() - start:.2f}s")
     from genesis_forge.wrappers import RslRlWrapper
     from rsl_rl.runners import OnPolicyRunner
-    from puck.env import PuckEnv, HEIGHT_RANGE, PITCH_RANGE, ROLL_RANGE
+    from puck.env import PuckEnv, HEIGHT_RANGE, INITIAL_BODY_POSITION
     from puck.train import training_cfg
 
     if args.device == "cpu":
         torch.set_default_device("cpu")
-        backend = gs.cpu
-    else: backend = gs.gpu
+        backend = gs.cpu #type: ignore
+    else: backend = gs.gpu #type: ignore
 
     gs.init(backend=backend, logging_level="warning")
 
@@ -72,7 +75,8 @@ def main():
             if abs((delta := upv - downv)) >= 0.1:
                 height.add_(delta * 0.01)
             return height.clamp_(lo, hi)
-        base_env.height_command.use_external_controller(get_height)
+        base_env.height_command.use_external_controller(get_height) #type: ignore
+        controller.buttons()
 
         # Load trained policy
         print(f"Loading {args.checkpoint}...")
@@ -80,10 +84,10 @@ def main():
             env,
             training_cfg(),
             str(args.checkpoint.parent),
-            device=gs.device,
+            device=gs.device, #type: ignore
         )
         runner.load(str(args.checkpoint))
-        policy = runner.get_inference_policy(device=gs.device)
+        policy = runner.get_inference_policy(device=gs.device) #type: ignore
 
         obs, _ = env.reset()
 
@@ -91,20 +95,33 @@ def main():
             cmd.resample_time_sec = None
         base_env.termination_manager.enabled = args.terminations
 
-        if not args.randomstart: # center robot instead
-            grid_width = len(base_env.terrain_layout.grid[0])
-            grid_height = len(base_env.terrain_layout.grid)
-            subterrain_width, subterrain_height = base_env.terrain_layout.subterrain_size
-            map_width = grid_width * subterrain_width
-            map_height = grid_height * subterrain_height
-            center = torch.tensor((map_width / 2.0, map_height / 2.0, 0.5), dtype=torch.float32, device=gs.device).repeat(1, 1)
-            reset_ids = torch.tensor([0], dtype=torch.long, device=gs.device)
-            base_env.robot.set_pos(center, envs_idx=reset_ids)
+        def do_reset(in_place: bool):
+            xy = base_env.robot.get_pos()[0, :2].clone() #type: ignore
+            env.reset()  # on_reset randomizes position, so we override it below
+            if in_place:
+                z = base_env.terrain_manager.get_terrain_height(xy[0:1], xy[1:2]) + INITIAL_BODY_POSITION[2]
+                pos = torch.cat([xy, z]).unsqueeze(0)
+            else:
+                layout = base_env.terrain_layout
+                sub_w, sub_h = layout.subterrain_size
+                pos = torch.tensor((len(layout.grid[0]) * sub_w / 2.0, len(layout.grid) * sub_h / 2.0, 0.5), dtype=torch.float32, device=gs.device).repeat(1, 1)
+            base_env.robot.set_pos(pos) #type: ignore
+            return env.get_observations()
+
+        if not args.randomstart:  # center robot instead
+            do_reset(False)
 
         print("Puck is live! Ctrl-C to quit.")
 
+        prev_buttons = set()
         with torch.inference_mode():
             while True:
+                pressed = set(controller.buttons())
+                new = pressed - prev_buttons
+                prev_buttons = pressed
+                if RESET_CENTER_BTN in new: obs = do_reset(in_place=False)
+                elif RESET_HERE_BTN in new: obs = do_reset(in_place=True)
+                elif new: print(f"Pressed buttons: {new}")
                 actions = policy(obs)
                 obs, _rews, _dones, _infos = env.step(actions)
 
