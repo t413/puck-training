@@ -70,6 +70,19 @@ class PuckEnv(ManagedEnvironment):
                 quat=(1.0, 0.0, 0.0, 0.0),
             ),
         )
+        self.imu = self.scene.add_sensor( # type: ignore
+            gs.sensors.IMU(
+                entity_idx=self.robot.idx,
+                link_idx_local=self.robot.get_link("body").idx_local,
+                pos_offset=(0, 0, 0.010),
+                # link_idx_local=self.robot.get_link("controller").idx_local,
+                # euler_offset=(0, 0, 90.0), #correct for controller orientation (deg)
+                acc_noise=(0.01,) * 3, gyro_noise=(0.01,) * 3,
+                acc_random_walk=(0.001,) * 3, gyro_random_walk=(0.001,) * 3,
+                delay=self.dt, jitter=self.dt,
+                draw_debug=True,
+            )
+        )
         if self.scene.viewer is not None:
             self.scene.viewer.follow_entity(self.robot)
         self.camera = self.scene.add_camera( # type: ignore
@@ -305,14 +318,10 @@ class PuckEnv(ManagedEnvironment):
                 "velocity_cmd": {"fn": self.velocity_command.observation},
                 "height_cmd": {"fn": self.height_command.observation},
                 "attitude_cmd": {"fn": self.attitude_command.observation},
-                "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
-                    "noise": 0.02,
-                },
-                "yaw_rate": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity()[:, 2:3],
-                    "noise": 0.02,
-                },
+                "imu_projected_gravity": { "fn": gf_mdp.observations.imu_projected_gravity(imu_sensor=self.imu) },
+                "yaw_rate": { "fn": lambda env: self.imu.read().ang_vel[:, 2:3], "clip": (-35.0, 35.0) }, # rad/s, yaw only
+                # "gyro" : { "fn": lambda env: self.imu.read().ang_vel,        "clip": (-35.0, 35.0) }, #unscaled, in rad/s
+                # "accel": { "fn": lambda env: self.imu.read().lin_acc / 9.81, "clip": ( -8.0,  8.0) }, #scaled to 1g
                 "leg_dof_position": {
                     "fn": lambda env: self.leg_actions.get_dofs_position(),
                     "noise": 0.02,
@@ -344,6 +353,8 @@ class PuckEnv(ManagedEnvironment):
                     "fn": lambda env: self.robot_manager.get_linear_velocity(),
                     "clip": (-100.0, 100.0),
                 },
+                # "projected_gravity": { "fn": lambda env: self.robot_manager.get_projected_gravity() },
+                # "angular_velocity":  { "fn": lambda env: self.robot_manager.get_angular_velocity() },
                 "base_height": {
                     "fn": lambda env: self.robot_manager.base_pos[:, 2:3],
                 },
