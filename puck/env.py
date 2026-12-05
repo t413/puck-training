@@ -1,4 +1,4 @@
-import math, torch, typing
+import math, torch, typing, collections.abc
 import genesis as gs
 from genesis_forge import ManagedEnvironment, terrain
 import genesis_forge.managers as gf_mgrs
@@ -20,6 +20,8 @@ STANDING_JOINT_POSITIONS = {
     "knee_l": -math.pi / 2,
     "flexor_l": 0.0,
 }
+GATE_STEP = 800 * 24
+
 
 class PuckEnv(ManagedEnvironment):
     def __init__(
@@ -71,18 +73,17 @@ class PuckEnv(ManagedEnvironment):
             ),
         )
         self.imu = self.scene.add_sensor( # type: ignore
-            gs.sensors.IMU(
+            imu_sensor := gs.sensors.IMU(
                 entity_idx=self.robot.idx,
                 link_idx_local=self.robot.get_link("body").idx_local,
-                pos_offset=(0, 0, 0.010),
-                # link_idx_local=self.robot.get_link("controller").idx_local,
-                # euler_offset=(0, 0, 90.0), #correct for controller orientation (deg)
+                pos_offset=(0, 0, 0.14),
                 acc_noise=(0.01,) * 3, gyro_noise=(0.01,) * 3,
-                acc_random_walk=(0.001,) * 3, gyro_random_walk=(0.001,) * 3,
-                delay=self.dt, jitter=self.dt,
-                draw_debug=True,
+                # acc_random_walk=(0.001,) * 3, gyro_random_walk=(0.001,) * 3,
+                # delay=self.dt * 0.5, jitter=self.dt * 0.5,
+                # draw_debug=True,
             )
         )
+        self.imu_sensor = imu_sensor
         if self.scene.viewer is not None:
             self.scene.viewer.follow_entity(self.robot)
         self.camera = self.scene.add_camera( # type: ignore
@@ -97,7 +98,6 @@ class PuckEnv(ManagedEnvironment):
 
     def config(self):
         self.terrain_manager = gf_mgrs.TerrainManager(self, layout=self.terrain_layout)
-        # read BODY_MASS from self.robot
         BODY_MASS = float(self.robot.get_link("body").get_mass().mean().item())
         print(f"Body mass: {BODY_MASS}")
         self.robot_manager = gf_mgrs.EntityManager(
@@ -126,13 +126,12 @@ class PuckEnv(ManagedEnvironment):
                 },
             },
         )
-        noise_level = 0.02
 
         self.leg_actuators = gf_mgrs.ActuatorManager(
             self,
             joint_names=["flexor_.*", "hip_.*", "knee_.*"],
             default_pos={
-                joint_name: gf_mgrs_a.NoisyValue(value, noise_level)
+                joint_name: gf_mgrs_a.NoisyValue(value, 0.02)
                 for joint_name, value in STANDING_JOINT_POSITIONS.items()
             },
             kp=gf_mgrs_a.NoisyValue(10, 2.0),  # +/- 1.0
@@ -163,7 +162,9 @@ class PuckEnv(ManagedEnvironment):
             joint_names=["wheel_.*"],
             default_pos=0.0,
             max_force=gf_mgrs_a.NoisyValue(12.0, 2.0), #cybergear max torque
-            frictionloss=gf_mgrs_a.NoisyValue(0.1, 0.01),  # +/- 0.01
+            kv=gf_mgrs_a.NoisyValue(0.5, 0.1),  # +/- 0.05
+            damping=gf_mgrs_a.NoisyValue(0.1, 0.1),
+            frictionloss=gf_mgrs_a.NoisyValue(0.1, 0.02),  # +/- 0.01
             armature=gf_mgrs_a.NoisyValue(0.01, 0.001),  # +/- 0.001
         )
         self.wheel_actions = gf_mgrs.TorqueActionManager(
@@ -360,3 +361,18 @@ class PuckEnv(ManagedEnvironment):
                 },
             },
         )
+
+
+    @typing.override
+    def reset(self, env_ids: torch.Tensor | collections.abc.Sequence[int] | None = None):
+        out = super().reset(env_ids)
+
+        if self.step_count > GATE_STEP and self.imu_sensor.delay == 0:
+            self.imu_sensor.delay = self.dt
+            self.imu_sensor.jitter = self.dt
+            self.imu_sensor.acc_random_walk=(0.001,) * 3
+            self.imu_sensor.gyro_random_walk=(0.001,) * 3
+            print(f"IMU sensor delay+jitter now set to {self.imu_sensor.delay}")
+
+        return out
+
