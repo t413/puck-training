@@ -22,6 +22,39 @@ STANDING_JOINT_POSITIONS = {
 }
 GATE_STEP = 800 * 24
 
+class SaturatingVelocityActionManager(gf_mgrs.VelocityActionManager):
+    @typing.override
+    def __init__(self, env, no_load: gf_mgrs_a.NoisyValue, **kw):
+        super().__init__(env, **kw)
+        self._nl = no_load # NoisyValue(value, noise) -> uniform value±noise
+    @typing.override
+    def build(self):
+        super().build()
+        self.no_load = torch.full((self.env.num_envs, self.num_dofs), self._nl.value, device=gs.device)
+    @typing.override
+    def reset(self, envs_idx=None):
+        super().reset(envs_idx)
+        idx = self.env.all_envs_idx if envs_idx is None else envs_idx
+        lo, hi = self._nl.value - self._nl.noise, self._nl.value + self._nl.noise
+        # one draw per env (both wheels share a battery); use (len(idx), self.num_dofs) for per-wheel
+        self.no_load[idx] = torch.empty(len(idx), 1, device=gs.device).uniform_(lo, hi)
+    @typing.override
+    def process_actions(self, actions):
+        t = super().process_actions(actions)
+        return torch.maximum(torch.minimum(t, self.no_load), -self.no_load)
+    # base_frac = 0.6   # fraction of no-load speed where torque starts fading (0 = linear from zero speed)
+    # @typing.override
+    # def send_actions_to_simulation(self, actions):
+    #     am = self.actuator_manager
+    #     vel = self.get_dofs_velocity()
+    #     tau_max = am.get_dofs_max_force()                       # (n_envs, n_dofs), includes your NoisyValue(12, 2)
+    #     fade = ((1 - vel.abs() / self.no_load) / (1 - self.base_frac)).clamp(0, 1)
+    #     avail = tau_max * fade                                  # motoring-direction torque left at this speed
+    #     fwd = vel >= 0
+    #     upper = torch.where(fwd, avail, tau_max)                # braking direction keeps full torque
+    #     lower = -torch.where(fwd, tau_max, avail)
+    #     am._robot.set_dofs_force_range(lower, upper, self._dofs_idx_tensor)   # private attr, same call ActuatorManager.reset uses
+    #     am.control_dofs_velocity(actions, self._dofs_idx_tensor)
 
 class PuckEnv(ManagedEnvironment):
     def __init__(
@@ -167,9 +200,11 @@ class PuckEnv(ManagedEnvironment):
             frictionloss=gf_mgrs_a.NoisyValue(0.1, 0.02),  # +/- 0.01
             armature=gf_mgrs_a.NoisyValue(0.01, 0.001),  # +/- 0.001
         )
-        self.wheel_actions = gf_mgrs.TorqueActionManager(
+        self.wheel_actions = SaturatingVelocityActionManager(
             self,
-            scale=2.0,  # clipped to max_force
+            no_load=gf_mgrs_a.NoisyValue(28.0, 1.0),
+            scale=5.0, #needs to explore more movement to get balancing
+            clip=(-50,50), #actual max is ~30rad/s
             actuator_manager=self.wheel_actuators,
             delay_step=(0, 2),
         )
@@ -376,3 +411,38 @@ class PuckEnv(ManagedEnvironment):
 
         return out
 
+
+    # @typing.override
+    # def step(self, actions):
+    #     result = super().step(actions)
+    #     if self.num_envs == 1:
+    #         obs, _, _, _, _ = result
+    #         print("Policy observation:", obs[0].detach().cpu().numpy())
+    #     return result
+
+    # @typing.override
+    # def get_observations(self):
+    #     obs = super().get_observations()
+
+    #     if self.num_envs == 1:
+    #         values = self.extras["observations"]["policy"][0]
+    #         values = values.detach().cpu().numpy()
+
+    #         layout = self.observation_manager.get_deployment_layout()
+    #         entries = layout["entries"]
+    #         frame_size = sum(e["size"] for e in entries)
+    #         history = layout["history_length"]
+
+    #         for h in range(history):
+    #             print(f"\nH{h} ", end="")
+    #             offset = h * frame_size
+
+    #             for e in entries:
+    #                 n = e["size"]
+    #                 v = values[offset:offset + n]
+    #                 print(f"{e['name']:<12}[{ ' '.join(f'{x:+.3f}' for x in v) }]", end=" ")
+    #                 offset += n
+
+    #             print()
+
+    #     return obs
