@@ -22,6 +22,29 @@ STANDING_JOINT_POSITIONS = {
 }
 GATE_STEP = 800 * 24
 
+class SaturatingTorqueActionManager(gf_mgrs.TorqueActionManager):
+    def __init__(self, env, no_load: gf_mgrs_a.NoisyValue, **kw):
+        super().__init__(env, **kw)
+        self._nl = no_load  # speed (rad/s) where available torque reaches 0
+
+    def build(self):
+        super().build()
+        self.no_load = torch.full((self.env.num_envs, self.num_dofs), self._nl.value, device=gs.device)
+        self.stall = self._clip_values[:, 1]  # per-DOF max_force, shape (num_dofs,)
+
+    def reset(self, envs_idx=None):
+        super().reset(envs_idx)
+        idx = self.env.all_envs_idx if envs_idx is None else envs_idx
+        lo, hi = self._nl.value - self._nl.noise, self._nl.value + self._nl.noise
+        self.no_load[idx] = torch.empty(len(idx), 1, device=gs.device).uniform_(lo, hi)
+
+    def process_actions(self, actions):
+        t = super().process_actions(actions)             # affine + clip to ±max_force
+        w = self.get_dofs_velocity()                     # current wheel speed
+        frac = w / self.no_load
+        t_hi = self.stall * (1 - frac).clamp(0, 1)       # torque along +w fades out
+        t_lo = -self.stall * (1 + frac).clamp(0, 1)      # same for -w
+        return torch.maximum(torch.minimum(t, t_hi), t_lo)
 
 class PuckEnv(ManagedEnvironment):
     def __init__(
@@ -167,8 +190,9 @@ class PuckEnv(ManagedEnvironment):
             frictionloss=gf_mgrs_a.NoisyValue(0.1, 0.02),  # +/- 0.01
             armature=gf_mgrs_a.NoisyValue(0.01, 0.001),  # +/- 0.001
         )
-        self.wheel_actions = gf_mgrs.TorqueActionManager(
+        self.wheel_actions = SaturatingTorqueActionManager(
             self,
+            no_load=gf_mgrs_a.NoisyValue(30.0, 1.0),
             scale=2.0,  # clipped to max_force
             actuator_manager=self.wheel_actuators,
             delay_step=(0, 2),
