@@ -23,10 +23,9 @@ This repository is a _self-contained_ robot-model + training harness. It's goal 
   * Running through uv auto-installs dependencies to `./.venv`
 - `uv run python -m puck.play` to simulate the result, controllable with a gamepad 🎮! (I've been using a PS4 controller)
   * This uses the latest trained model output by default, can also provide a specific model's path. See `--help` for more options.
-
-## Deploying
-
-- Stay tuned!
+- `uv run python -m puck.deploy` **deploys** your latest trained model to a policy.h/cpp file!
+  * Add --help to the command to see options, deploy.py to see how it works, and the deploy.h/cpp to see how to connect it all!
+  * The Puck firmware integrates a generated policy.h/cpp. See the [Puck Firmware](https://t413.com/go/puck-gh?ref=puckrl) project.
 
 ## About the robot
 
