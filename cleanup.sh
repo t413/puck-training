@@ -26,24 +26,6 @@ echo "Cleaning $run_dir into $cleanup_dir"
 mkdir -p "$cleanup_dir"
 shopt -s nullglob
 
-# Archive unwanted model checkpoints.
-kept=0; archived=0; #counters
-for f in "$run_dir"/model_*.pt; do
-    num=${f##*model_}; num=${num%.pt}
-    if ! [[ $num =~ ^[0-9]+$ ]]; then continue; fi # check filename format
-    n=$((10#$num))
-    if (( (n % 100 == 99) ||
-            (n <= 2000 ? n % 200 == 0 :
-            n <= 4000 ? n % 500 == 0 :
-            n % 1000 == 0) )) && (( n != 0 )); then
-        ((kept++))
-    else
-        mv -- "$f" "$cleanup_dir/"
-        ((archived++))
-    fi
-done
-(( archived + kept > 0 )) && echo "Kept $kept model checkpoints, archived $archived."
-
 # Merge videos, then trash the originals.
 if [[ -d "$run_dir/videos" ]]; then
     echo "Merging videos in $run_dir/videos into $run_dir/merged.mp4"
